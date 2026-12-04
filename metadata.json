@@ -1,0 +1,6 @@
+{
+  "name": "Ludo Mission",
+  "description": "Play Ludo missions with free entry passes, custom room IDs, and live mission rewards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

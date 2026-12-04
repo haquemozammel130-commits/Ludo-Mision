@@ -1,0 +1,704 @@
+{
+  "entities": {
+    "Mission": {
+      "title": "Mission",
+      "description": "A Ludo game mission created by the admin that users can view and join.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Display title of the Ludo mission."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300,
+          "description": "Mission objective and entry rules."
+        },
+        "missionType": {
+          "type": "string",
+          "enum": ["first_home_token", "capture_opponents", "win_match", "reach_steps"],
+          "description": "Objective rule type."
+        },
+        "targetCount": {
+          "type": "integer",
+          "description": "Target count to complete the mission (e.g., 1 token home, 2 captures)."
+        },
+        "entryFee": {
+          "type": "integer",
+          "description": "Coins required to enter (0 means free entry)."
+        },
+        "rewardCoins": {
+          "type": "integer",
+          "description": "Coins awarded upon completing the mission."
+        },
+        "playerCount": {
+          "type": "integer",
+          "enum": [2, 4],
+          "description": "Number of players required to start the Ludo match."
+        },
+        "presetRoomId": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]*$",
+          "description": "Optional preset Room ID configured by admin."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the mission is live and visible to all users."
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who created the mission."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "missionType",
+        "targetCount",
+        "entryFee",
+        "rewardCoins",
+        "playerCount",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Non-PII game profile and wallet state for a player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Player display name."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Player coin balance for mission entries and rewards."
+        },
+        "usdCents": {
+          "type": "integer",
+          "description": "Player USDT dollar balance stored in cents ($1.00 = 100)."
+        },
+        "freePasses": {
+          "type": "integer",
+          "description": "Free entry passes available to join missions without spending coins."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total Ludo match wins."
+        },
+        "missionsCompleted": {
+          "type": "integer",
+          "description": "Total missions completed."
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Player's permanent shareable referral code."
+        },
+        "referredByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the user who referred this player."
+        },
+        "referredByCode": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Referral code claimed by this player."
+        },
+        "referralCount": {
+          "type": "integer",
+          "description": "Number of friends invited by this player."
+        },
+        "referralEarningsCoins": {
+          "type": "integer",
+          "description": "Total referral commission coins earned."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "coins",
+        "freePasses",
+        "wins",
+        "missionsCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameRoom": {
+      "title": "GameRoom",
+      "description": "A synchronized Ludo match room identified by a Room ID that waits until playerCount players join.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Human-friendly Room ID entered inside the game."
+        },
+        "missionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Associated Mission document ID."
+        },
+        "missionTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Title of the mission."
+        },
+        "entryFee": {
+          "type": "integer",
+          "description": "Entry fee snapshot for this room."
+        },
+        "rewardCoins": {
+          "type": "integer",
+          "description": "Reward coins snapshot for this room."
+        },
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the player who opened the room."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Display name of room host."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "scheduled", "playing", "finished"],
+          "description": "Room lifecycle state."
+        },
+        "playerCount": {
+          "type": "integer",
+          "enum": [2, 4],
+          "description": "Required player seats before match starts."
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "List of participant UIDs (max 4)."
+        },
+        "participantNames": {
+          "type": "array",
+          "description": "List of participant display names (max 4)."
+        },
+        "scheduledStartAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds scheduled by admin for match start (0 when unscheduled)."
+        },
+        "currentTurnIndex": {
+          "type": "integer",
+          "description": "Active turn index (0..3)."
+        },
+        "diceValue": {
+          "type": "integer",
+          "description": "Current die value (0..6)."
+        },
+        "hasRolled": {
+          "type": "boolean",
+          "description": "Whether current turn player has rolled."
+        },
+        "consecutiveSixes": {
+          "type": "integer",
+          "description": "Consecutive sixes rolled on current turn."
+        },
+        "tokensFlat": {
+          "type": "array",
+          "description": "Flat 16-integer array of token steps."
+        },
+        "capturesFlat": {
+          "type": "array",
+          "description": "Flat 4-integer array of capture counts."
+        },
+        "stepsFlat": {
+          "type": "array",
+          "description": "Flat 4-integer array of steps moved."
+        },
+        "lastEventMessage": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Latest game move event description."
+        },
+        "winnerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the winning player when finished."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Room creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Room update timestamp."
+        }
+      },
+      "required": [
+        "roomCode",
+        "missionId",
+        "missionTitle",
+        "entryFee",
+        "rewardCoins",
+        "hostUid",
+        "hostName",
+        "status",
+        "playerCount",
+        "participantUids",
+        "participantNames",
+        "scheduledStartAtMs",
+        "currentTurnIndex",
+        "diceValue",
+        "hasRolled",
+        "consecutiveSixes",
+        "tokensFlat",
+        "capturesFlat",
+        "stepsFlat",
+        "lastEventMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomEntry": {
+      "title": "RoomEntry",
+      "description": "Record of a player joining a room with entry fee or free pass.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Joining player UID."
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Joining player name."
+        },
+        "missionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Associated Mission ID."
+        },
+        "entryFeePaid": {
+          "type": "integer",
+          "description": "Coins spent to join (0 if free entry)."
+        },
+        "usedFreePass": {
+          "type": "boolean",
+          "description": "Whether a free entry pass was used."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of room entry."
+        }
+      },
+      "required": [
+        "uid",
+        "playerName",
+        "missionId",
+        "entryFeePaid",
+        "usedFreePass",
+        "joinedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin lookup record.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Admin role marker."
+        }
+      },
+      "required": ["role"]
+    },
+    "WalletConfig": {
+      "title": "WalletConfig",
+      "description": "Platform USDT deposit addresses (BEP20, TRC20, ERC20) and USD-to-Coin conversion settings managed by admin.",
+      "type": "object",
+      "properties": {
+        "bep20Address": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(0x[a-fA-F0-9]{40})?$",
+          "description": "Platform BEP20 USDT deposit address."
+        },
+        "trc20Address": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(T[1-9A-HJ-NP-Za-km-z]{33})?$",
+          "description": "Platform TRC-20 USDT deposit address."
+        },
+        "erc20Address": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(0x[a-fA-F0-9]{40})?$",
+          "description": "Platform ERC20 USDT deposit address."
+        },
+        "coinsPerUsd": {
+          "type": "integer",
+          "description": "Coins granted per $1.00 USDT."
+        },
+        "minDepositCents": {
+          "type": "integer",
+          "description": "Minimum deposit in USD cents."
+        },
+        "minWithdrawCents": {
+          "type": "integer",
+          "description": "Minimum withdrawal in USD cents."
+        },
+        "withdrawFeeCents": {
+          "type": "integer",
+          "description": "Flat withdrawal fee in USD cents."
+        },
+        "referralSignupBonusCoins": {
+          "type": "integer",
+          "description": "Bonus coins awarded on referral signup."
+        },
+        "referralCommissionPercent": {
+          "type": "integer",
+          "description": "Percentage commission earned by referrer from paid mission entries."
+        },
+        "roomsResetAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds when admin last cleared all game rooms."
+        },
+        "dataResetAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds when admin last triggered a full user and app data reset."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who updated wallet config."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of update."
+        }
+      },
+      "required": [
+        "bep20Address",
+        "trc20Address",
+        "erc20Address",
+        "coinsPerUsd",
+        "minDepositCents",
+        "minWithdrawCents",
+        "withdrawFeeCents",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "USDT deposit, withdrawal, or USD-to-Coin transfer record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner player UID."
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Player display name."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposit", "withdraw", "usd_to_coin"],
+          "description": "Transaction category."
+        },
+        "network": {
+          "type": "string",
+          "enum": ["BEP20", "TRC20", "ERC20", "INTERNAL"],
+          "description": "Blockchain network or INTERNAL transfer."
+        },
+        "amountUsdCents": {
+          "type": "integer",
+          "description": "Transaction amount in USD cents."
+        },
+        "coinsDelta": {
+          "type": "integer",
+          "description": "Coins credited during usd_to_coin transfer."
+        },
+        "walletOrTxRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "TxHash for deposits, destination wallet address for withdrawals, or INTERNAL tag."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Approval status."
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional note from admin."
+        },
+        "processedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin UID who processed request."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "playerName",
+        "type",
+        "network",
+        "amountUsdCents",
+        "coinsDelta",
+        "walletOrTxRef",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Publicly resolvable referral code to owner UID lookup.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "One-time referral attribution binding between a referred player and their referrer.",
+      "type": "object",
+      "properties": {
+        "referredUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "referrerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "signupBonusCoins": {
+          "type": "integer"
+        },
+        "totalCommissionCoins": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "referredUid",
+        "referredName",
+        "referrerUid",
+        "referrerCode",
+        "signupBonusCoins",
+        "totalCommissionCoins",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCommission": {
+      "title": "ReferralCommission",
+      "description": "Commission ledger entry generated by referral signup or mission entry.",
+      "type": "object",
+      "properties": {
+        "referrerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["signup", "mission_entry"]
+        },
+        "baseCoins": {
+          "type": "integer"
+        },
+        "commissionCoins": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "credited"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "referrerUid",
+        "referredUid",
+        "referredName",
+        "sourceType",
+        "baseCoins",
+        "commissionCoins",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/Mission" },
+      "description": "Admin-managed Ludo missions visible to all players when active."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Player wallet and game progress records, isolated per owner."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WalletConfig" },
+      "description": "Platform USDT wallet addresses and exchange settings."
+    },
+    "/walletTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "USDT deposit, withdrawal, and USD-to-Coin conversion ledger."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/GameRoom" },
+      "description": "Synchronized Ludo waiting and active match rooms identified by Room ID."
+    },
+    "/rooms/{roomId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/RoomEntry" },
+      "description": "Player entry fee / free pass records inside a game room."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin privilege lookup documents."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Referral code lookup records."
+    },
+    "/referrals/{referredUid}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "One-time referral attribution records."
+    },
+    "/referralCommissions/{commissionId}": {
+      "schema": { "$ref": "#/entities/ReferralCommission" },
+      "description": "Referral commission payout ledger."
+    }
+  }
+}

@@ -1,0 +1,607 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Primitives
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidReferralCodeFormat(code) {
+      return code is string && code.size() >= 4 && code.size() <= 20 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'haquemozammel130@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function playerUsdCents(data) {
+      return ('usdCents' in data) ? data.usdCents : 0;
+    }
+
+    function effectiveCoinsPerUsd() {
+      return exists(/databases/$(database)/documents/settings/walletConfig)
+        ? get(/databases/$(database)/documents/settings/walletConfig).data.coinsPerUsd
+        : 100;
+    }
+
+    function effectiveWithdrawFeeCents() {
+      return exists(/databases/$(database)/documents/settings/walletConfig)
+        ? get(/databases/$(database)/documents/settings/walletConfig).data.withdrawFeeCents
+        : 0;
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidMission(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'missionType', 'targetCount',
+          'entryFee', 'rewardCoins', 'playerCount', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'missionType', 'targetCount',
+          'entryFee', 'rewardCoins', 'playerCount', 'presetRoomId',
+          'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 300
+        && data.missionType in ['first_home_token', 'capture_opponents', 'win_match', 'reach_steps']
+        && data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 500
+        && data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 10000
+        && data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 100000
+        && data.playerCount is int && data.playerCount in [2, 4]
+        && (!('presetRoomId' in data) || (data.presetRoomId is string && data.presetRoomId.size() <= 20 && data.presetRoomId.matches('^[A-Z0-9\\-]*$')))
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'coins', 'freePasses',
+          'wins', 'missionsCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'coins', 'usdCents', 'freePasses',
+          'wins', 'missionsCompleted', 'referralCode', 'referredByUid',
+          'referredByCode', 'referralCount', 'referralEarningsCoins',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50
+        && data.coins is int && data.coins >= 0 && data.coins <= 10000000
+        && (!('usdCents' in data) || (data.usdCents is int && data.usdCents >= 0 && data.usdCents <= 100000000))
+        && data.freePasses is int && data.freePasses >= 0 && data.freePasses <= 100
+        && data.wins is int && data.wins >= 0 && data.wins <= 100000
+        && data.missionsCompleted is int && data.missionsCompleted >= 0 && data.missionsCompleted <= 100000
+        && (!('referralCode' in data) || isValidReferralCodeFormat(data.referralCode))
+        && (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128 && (data.referredByUid == '' || isValidId(data.referredByUid))))
+        && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20 && (data.referredByCode == '' || isValidReferralCodeFormat(data.referredByCode))))
+        && (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000))
+        && (!('referralEarningsCoins' in data) || (data.referralEarningsCoins is int && data.referralEarningsCoins >= 0 && data.referralEarningsCoins <= 10000000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalletConfig(data) {
+      return data.keys().hasAll([
+          'bep20Address', 'trc20Address', 'erc20Address',
+          'coinsPerUsd', 'minDepositCents', 'minWithdrawCents',
+          'withdrawFeeCents', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bep20Address', 'trc20Address', 'erc20Address',
+          'coinsPerUsd', 'minDepositCents', 'minWithdrawCents',
+          'withdrawFeeCents', 'referralSignupBonusCoins',
+          'referralCommissionPercent', 'roomsResetAtMs', 'dataResetAtMs',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.bep20Address is string && data.bep20Address.size() <= 64 && data.bep20Address.matches('^(0x[a-fA-F0-9]{40})?$')
+        && data.trc20Address is string && data.trc20Address.size() <= 64 && data.trc20Address.matches('^(T[1-9A-HJ-NP-Za-km-z]{33})?$')
+        && data.erc20Address is string && data.erc20Address.size() <= 64 && data.erc20Address.matches('^(0x[a-fA-F0-9]{40})?$')
+        && data.coinsPerUsd is int && data.coinsPerUsd >= 1 && data.coinsPerUsd <= 10000
+        && data.minDepositCents is int && data.minDepositCents >= 100 && data.minDepositCents <= 1000000
+        && data.minWithdrawCents is int && data.minWithdrawCents >= 100 && data.minWithdrawCents <= 1000000
+        && data.withdrawFeeCents is int && data.withdrawFeeCents >= 0 && data.withdrawFeeCents <= 10000
+        && (!('referralSignupBonusCoins' in data) || (data.referralSignupBonusCoins is int && data.referralSignupBonusCoins >= 0 && data.referralSignupBonusCoins <= 5000))
+        && (!('referralCommissionPercent' in data) || (data.referralCommissionPercent is int && data.referralCommissionPercent >= 1 && data.referralCommissionPercent <= 50))
+        && (!('roomsResetAtMs' in data) || (data.roomsResetAtMs is int && data.roomsResetAtMs >= 0 && data.roomsResetAtMs <= 4102444800000))
+        && (!('dataResetAtMs' in data) || (data.dataResetAtMs is int && data.dataResetAtMs >= 0 && data.dataResetAtMs <= 4102444800000))
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll([
+          'uid', 'playerName', 'type', 'network', 'amountUsdCents',
+          'coinsDelta', 'walletOrTxRef', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'playerName', 'type', 'network', 'amountUsdCents',
+          'coinsDelta', 'walletOrTxRef', 'status', 'adminNote',
+          'processedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 50
+        && data.type in ['deposit', 'withdraw', 'usd_to_coin']
+        && data.network in ['BEP20', 'TRC20', 'ERC20', 'INTERNAL']
+        && data.amountUsdCents is int && data.amountUsdCents >= 1 && data.amountUsdCents <= 10000000
+        && data.coinsDelta is int && data.coinsDelta >= 0 && data.coinsDelta <= 10000000
+        && data.walletOrTxRef is string && data.walletOrTxRef.size() >= 1 && data.walletOrTxRef.size() <= 140
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 200))
+        && (!('processedBy' in data) || isValidId(data.processedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'roomCode', 'missionId', 'missionTitle', 'entryFee',
+          'rewardCoins', 'hostUid', 'hostName', 'status',
+          'playerCount', 'participantUids', 'participantNames',
+          'scheduledStartAtMs', 'currentTurnIndex', 'diceValue', 'hasRolled', 'consecutiveSixes',
+          'tokensFlat', 'capturesFlat', 'stepsFlat', 'lastEventMessage',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode', 'missionId', 'missionTitle', 'entryFee',
+          'rewardCoins', 'hostUid', 'hostName', 'status',
+          'playerCount', 'participantUids', 'participantNames',
+          'scheduledStartAtMs', 'currentTurnIndex', 'diceValue', 'hasRolled', 'consecutiveSixes',
+          'tokensFlat', 'capturesFlat', 'stepsFlat', 'lastEventMessage',
+          'winnerUid', 'createdAt', 'updatedAt'
+        ])
+        && data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 20 && data.roomCode.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.missionId)
+        && data.missionTitle is string && data.missionTitle.size() >= 2 && data.missionTitle.size() <= 80
+        && data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 10000
+        && data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 100000
+        && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50
+        && data.status in ['waiting', 'scheduled', 'playing', 'finished']
+        && data.playerCount is int && data.playerCount in [2, 4]
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 4
+        && data.participantUids[0] is string && data.participantUids[0].size() <= 128
+        && data.participantNames is list && data.participantNames.size() >= 1 && data.participantNames.size() <= 4
+        && data.participantNames[0] is string && data.participantNames[0].size() <= 50
+        && data.scheduledStartAtMs is int && data.scheduledStartAtMs >= 0 && data.scheduledStartAtMs <= 4102444800000
+        && data.currentTurnIndex is int && data.currentTurnIndex >= 0 && data.currentTurnIndex <= 3
+        && data.diceValue is int && data.diceValue >= 0 && data.diceValue <= 6
+        && data.hasRolled is bool
+        && data.consecutiveSixes is int && data.consecutiveSixes >= 0 && data.consecutiveSixes <= 3
+        && data.tokensFlat is list && data.tokensFlat.size() == 16 && data.tokensFlat[0] is int
+        && data.capturesFlat is list && data.capturesFlat.size() == 4 && data.capturesFlat[0] is int
+        && data.stepsFlat is list && data.stepsFlat.size() == 4 && data.stepsFlat[0] is int
+        && data.lastEventMessage is string && data.lastEventMessage.size() <= 200
+        && (!('winnerUid' in data) || (data.winnerUid is string && data.winnerUid.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomEntry(data) {
+      return data.keys().hasAll([
+          'uid', 'playerName', 'missionId', 'entryFeePaid', 'usedFreePass', 'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'playerName', 'missionId', 'entryFeePaid', 'usedFreePass', 'joinedAt'
+        ])
+        && isValidId(data.uid)
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 50
+        && isValidId(data.missionId)
+        && data.entryFeePaid is int && data.entryFeePaid >= 0 && data.entryFeePaid <= 10000
+        && data.usedFreePass is bool
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidReferralCodeDoc(data) {
+      return data.keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt'])
+        && isValidReferralCodeFormat(data.code)
+        && isValidId(data.ownerUid)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 50
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReferralDoc(data) {
+      return data.keys().hasAll([
+          'referredUid', 'referredName', 'referrerUid', 'referrerCode',
+          'signupBonusCoins', 'totalCommissionCoins', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referredUid', 'referredName', 'referrerUid', 'referrerCode',
+          'signupBonusCoins', 'totalCommissionCoins', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.referredUid)
+        && isValidId(data.referrerUid)
+        && data.referredUid != data.referrerUid
+        && data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 50
+        && isValidReferralCodeFormat(data.referrerCode)
+        && data.signupBonusCoins is int && data.signupBonusCoins >= 0 && data.signupBonusCoins <= 5000
+        && data.totalCommissionCoins is int && data.totalCommissionCoins >= 0 && data.totalCommissionCoins <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCommissionDoc(data) {
+      return data.keys().hasAll([
+          'referrerUid', 'referredUid', 'referredName', 'sourceType',
+          'baseCoins', 'commissionCoins', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referrerUid', 'referredUid', 'referredName', 'sourceType',
+          'baseCoins', 'commissionCoins', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.referrerUid)
+        && isValidId(data.referredUid)
+        && data.referrerUid != data.referredUid
+        && data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 50
+        && data.sourceType in ['signup', 'mission_entry']
+        && data.baseCoins is int && data.baseCoins >= 0 && data.baseCoins <= 100000
+        && data.commissionCoins is int && data.commissionCoins >= 1 && data.commissionCoins <= 5000
+        && data.status in ['pending', 'credited']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collections
+    // =========================================================================
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /missions/{missionId} {
+      allow get: if isValidId(missionId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(missionId)
+        && isValidMission(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(missionId)
+        && isValidMission(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(missionId);
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'walletConfig';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'walletConfig'
+        && isValidWalletConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /walletTransactions/{txId} {
+      allow get: if isVerified() && isValidId(txId) && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(txId)
+        && isValidWalletTransaction(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('adminNote' in incoming())
+        && !('processedBy' in incoming())
+        && (
+          (incoming().type == 'deposit'
+            && incoming().status == 'pending'
+            && incoming().network in ['BEP20', 'TRC20', 'ERC20']
+            && incoming().coinsDelta == 0) ||
+          (incoming().type == 'withdraw'
+            && incoming().status == 'pending'
+            && incoming().network in ['BEP20', 'TRC20', 'ERC20']
+            && incoming().coinsDelta == 0
+            && playerUsdCents(getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data)
+               == playerUsdCents(get(/databases/$(database)/documents/players/$(request.auth.uid)).data) - (incoming().amountUsdCents + effectiveWithdrawFeeCents())) ||
+          (incoming().type == 'usd_to_coin'
+            && incoming().status == 'approved'
+            && incoming().network == 'INTERNAL'
+            && incoming().coinsDelta > 0
+            && incoming().coinsDelta <= ((incoming().amountUsdCents * effectiveCoinsPerUsd()) / 100)
+            && playerUsdCents(getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data)
+               == playerUsdCents(get(/databases/$(database)/documents/players/$(request.auth.uid)).data) - incoming().amountUsdCents
+            && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.coins
+               == get(/databases/$(database)/documents/players/$(request.auth.uid)).data.coins + incoming().coinsDelta)
+        );
+      allow update: if isAdmin()
+        && isValidId(txId)
+        && isValidWalletTransaction(incoming())
+        && incoming().uid == existing().uid
+        && incoming().type == existing().type
+        && incoming().network == existing().network
+        && incoming().amountUsdCents == existing().amountUsdCents
+        && incoming().coinsDelta == existing().coinsDelta
+        && incoming().walletOrTxRef == existing().walletOrTxRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().processedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && (isOwner(playerId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(playerId)
+        && isValidId(playerId)
+        && isValidPlayer(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().coins <= 100
+        && playerUsdCents(incoming()) == 0
+        && incoming().freePasses <= 3
+        && incoming().wins == 0
+        && incoming().missionsCompleted == 0
+        && (!('referralCount' in incoming()) || incoming().referralCount == 0)
+        && (!('referralEarningsCoins' in incoming()) || incoming().referralEarningsCoins == 0)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPlayer(incoming())
+        && isValidId(playerId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usdCents', 'coins', 'updatedAt'])) ||
+          (isOwner(playerId)
+            && playerUsdCents(incoming()) <= playerUsdCents(existing())
+            && incoming().freePasses <= existing().freePasses + 3
+            && (!('referredByUid' in existing()) || existing().referredByUid == '' || incoming().referredByUid == existing().referredByUid)
+            && (!('referredByCode' in existing()) || existing().referredByCode == '' || incoming().referredByCode == existing().referredByCode)
+            && (
+              (playerUsdCents(incoming()) == playerUsdCents(existing())
+                && incoming().coins <= existing().coins + 100000) ||
+              (playerUsdCents(incoming()) < playerUsdCents(existing())
+                && incoming().coins >= existing().coins
+                && incoming().coins <= existing().coins + (((playerUsdCents(existing()) - playerUsdCents(incoming())) * effectiveCoinsPerUsd()) / 100))
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'coins', 'usdCents', 'freePasses', 'wins', 'missionsCompleted',
+              'referralCode', 'referredByUid', 'referredByCode', 'referralCount',
+              'referralEarningsCoins', 'updatedAt'
+            ]))
+        );
+      allow delete: if isAdmin() && isValidId(playerId);
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && (
+        existing().status == 'waiting' || (
+          isVerified() && (
+            existing().hostUid == request.auth.uid ||
+            request.auth.uid in existing().participantUids ||
+            isAdmin()
+          )
+        )
+      );
+      allow list: if existing().status == 'waiting' || (
+        isVerified() && (
+          existing().hostUid == request.auth.uid ||
+          request.auth.uid in existing().participantUids ||
+          isAdmin()
+        )
+      );
+      allow create: if isVerified()
+        && isValidId(roomId)
+        && isValidRoom(incoming())
+        && incoming().hostUid == request.auth.uid
+        && request.auth.uid in incoming().participantUids
+        && incoming().participantUids.size() == 1
+        && incoming().status == 'waiting'
+        && incoming().scheduledStartAtMs == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(roomId)
+        && isValidRoom(incoming())
+        && incoming().hostUid == existing().hostUid
+        && incoming().missionId == existing().missionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().status != 'finished'
+            && incoming().roomCode == existing().roomCode
+            && (
+              // Action: Join Waiting Room (transitions to 'scheduled' once participantUids == playerCount)
+              (
+                existing().status == 'waiting'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'participantNames', 'status', 'lastEventMessage', 'updatedAt'])
+                && existing().hostUid in incoming().participantUids
+                && request.auth.uid in incoming().participantUids
+                && incoming().participantUids.size() >= existing().participantUids.size()
+                && incoming().participantUids.size() <= existing().playerCount
+                && incoming().participantNames.size() == incoming().participantUids.size()
+                && (
+                  (incoming().participantUids.size() == existing().playerCount && incoming().status == 'scheduled') ||
+                  (incoming().participantUids.size() < existing().playerCount && incoming().status == 'waiting')
+                )
+              ) ||
+              // Action: Start Scheduled Room ONLY when server time >= scheduledStartAtMs
+              (
+                existing().status == 'scheduled'
+                && request.auth.uid in existing().participantUids
+                && existing().participantUids.size() == existing().playerCount
+                && existing().scheduledStartAtMs > 0
+                && request.time.toMillis() >= existing().scheduledStartAtMs
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastEventMessage', 'updatedAt'])
+                && incoming().status == 'playing'
+              ) ||
+              // Action: Leave Waiting Room cleanly
+              (
+                existing().status == 'waiting'
+                && request.auth.uid in existing().participantUids
+                && incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'participantNames', 'status', 'lastEventMessage', 'updatedAt'])
+                && incoming().status == 'finished'
+              ) ||
+              // Action: Synchronized Gameplay Move by active participant
+              (
+                existing().status == 'playing'
+                && request.auth.uid in existing().participantUids
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'currentTurnIndex', 'diceValue', 'hasRolled', 'consecutiveSixes',
+                  'tokensFlat', 'capturesFlat', 'stepsFlat', 'lastEventMessage',
+                  'status', 'winnerUid', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(roomId);
+
+      match /entries/{entryId} {
+        allow get: if isVerified() && isValidId(roomId) && isValidId(entryId) && (
+          existing().uid == request.auth.uid || isAdmin()
+        );
+        allow list: if isVerified() && (
+          existing().uid == request.auth.uid || isAdmin()
+        );
+        allow create: if isVerified()
+          && isValidId(roomId)
+          && isValidId(entryId)
+          && isValidRoomEntry(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow update, delete: if isAdmin() && isValidId(roomId) && isValidId(entryId);
+      }
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isValidReferralCodeFormat(code);
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidReferralCodeFormat(code)
+        && isValidReferralCodeDoc(incoming())
+        && incoming().code == code
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidReferralCodeFormat(code);
+    }
+
+    match /referrals/{referredUid} {
+      allow get: if isVerified() && isValidId(referredUid) && (
+        existing().referredUid == request.auth.uid ||
+        existing().referrerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().referredUid == request.auth.uid ||
+        existing().referrerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(referredUid)
+        && isValidReferralDoc(incoming())
+        && referredUid == request.auth.uid
+        && incoming().referredUid == request.auth.uid
+        && incoming().referrerUid != request.auth.uid
+        && incoming().totalCommissionCoins == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode))
+        && get(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode)).data.ownerUid == incoming().referrerUid;
+      allow update: if isVerified()
+        && isValidId(referredUid)
+        && isValidReferralDoc(incoming())
+        && incoming().referredUid == existing().referredUid
+        && incoming().referrerUid == existing().referrerUid
+        && incoming().referrerCode == existing().referrerCode
+        && incoming().signupBonusCoins == existing().signupBonusCoins
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            request.auth.uid == existing().referrerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalCommissionCoins', 'updatedAt'])
+            && incoming().totalCommissionCoins >= existing().totalCommissionCoins
+            && incoming().totalCommissionCoins <= existing().totalCommissionCoins + 5000
+          )
+        );
+      allow delete: if isAdmin() && isValidId(referredUid);
+    }
+
+    match /referralCommissions/{commissionId} {
+      allow get: if isVerified() && isValidId(commissionId) && (
+        existing().referrerUid == request.auth.uid ||
+        existing().referredUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().referrerUid == request.auth.uid ||
+        existing().referredUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(commissionId)
+        && isValidReferralCommissionDoc(incoming())
+        && incoming().referredUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (exists(/databases/$(database)/documents/referrals/$(request.auth.uid))
+            && get(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == incoming().referrerUid) ||
+          (existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == incoming().referrerUid)
+        );
+      allow update: if isVerified()
+        && isValidId(commissionId)
+        && isValidReferralCommissionDoc(incoming())
+        && existing().status == 'pending'
+        && incoming().status == 'credited'
+        && (existing().referrerUid == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(commissionId);
+    }
+  }
+}
